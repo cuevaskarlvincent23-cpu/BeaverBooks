@@ -33,25 +33,30 @@ jobs:
       - name: Install dependencies
         run: npm ci || npm install
 
-      - name: Verify Node & Expo autolinking
-        run: |
-          which node
-          node -v
-          node --input-type=module -e "import('expo-modules-autolinking/package.json').then(m => console.log('autolinking:', m.default.version))" || true
-
       - name: Expo prebuild
         run: npx expo prebuild --platform android --no-install --clean
 
-      - name: Disable R8 minification
+      - name: Patch Gradle properties & inspect autolinking
         run: |
           PROPS_FILE="android/gradle.properties"
           touch "$PROPS_FILE"
-          grep -q "android.enableR8" "$PROPS_FILE" && \
-            sed -i 's/android.enableR8.*/android.enableR8=false/' "$PROPS_FILE" || \
-            echo "android.enableR8=false" >> "$PROPS_FILE"
-          grep -q "android.enableR8.fullMode" "$PROPS_FILE" && \
-            sed -i 's/android.enableR8.fullMode.*/android.enableR8.fullMode=false/' "$PROPS_FILE" || \
-            echo "android.enableR8.fullMode=false" >> "$PROPS_FILE"
+          for kv in \
+            "android.enableR8=false" \
+            "android.enableR8.fullMode=false" \
+            "org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m"
+          do
+            key="${kv%%=*}"
+            if grep -q "^${key}=" "$PROPS_FILE"; then
+              sed -i "s|^${key}=.*|${kv}|" "$PROPS_FILE"
+            else
+              echo "$kv" >> "$PROPS_FILE"
+            fi
+          done
+
+          echo "=== settings.gradle ==="
+          cat android/settings.gradle || true
+          echo "=== node check ==="
+          which node && node -v
 
       - name: Build Release APK
         working-directory: android
@@ -62,11 +67,11 @@ jobs:
           set -o pipefail
           ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee ../gradle-build.log
 
-      - name: Print error summary
+      - name: Print exact failure lines
         if: failure()
         shell: bash
         run: |
-          grep -nE "FAILURE:|Execution failed|What went wrong|Caused by:|error:|ERR_|Cannot find module|SyntaxError" gradle-build.log | tail -n 60 || true
+          grep -nE "FAILURE:|Execution failed|What went wrong|Caused by:|Cannot find|ENOENT|Error:|error:" gradle-build.log | tail -n 80 || true
 
       - name: Upload Gradle log on failure
         if: failure() && hashFiles('gradle-build.log') != ''
