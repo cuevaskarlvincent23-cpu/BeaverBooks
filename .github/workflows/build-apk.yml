@@ -33,30 +33,8 @@ jobs:
       - name: Install dependencies
         run: npm ci || npm install
 
-      - name: Check autolinking CLI
-        run: |
-          ls -la node_modules/expo-modules-autolinking || true
-          node node_modules/expo-modules-autolinking/bin/cli.js --help 2>&1 || true
-
       - name: Expo prebuild
         run: npx expo prebuild --platform android --no-install --clean
-
-      - name: Patch Gradle properties
-        run: |
-          PROPS_FILE="android/gradle.properties"
-          touch "$PROPS_FILE"
-          for kv in \
-            "android.enableR8=false" \
-            "android.enableR8.fullMode=false" \
-            "org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m"
-          do
-            key="${kv%%=*}"
-            if grep -q "^${key}=" "$PROPS_FILE"; then
-              sed -i "s|^${key}=.*|${kv}|" "$PROPS_FILE"
-            else
-              echo "$kv" >> "$PROPS_FILE"
-            fi
-          done
 
       - name: Build Release APK
         working-directory: android
@@ -65,13 +43,13 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew assembleRelease --no-daemon --stacktrace --info 2>&1 | tee ../gradle-build.log
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee ../gradle-build.log
 
-      - name: Print autolinking / node errors
+      - name: Print exact failure lines
         if: failure()
         shell: bash
         run: |
-          grep -nE "autolinking|ExpoAutolinking|node|Cannot find|ERR_|ENOENT|Error:|FAILURE:" gradle-build.log | tail -n 100 || true
+          grep -nE "FAILURE:|Execution failed|What went wrong|Caused by:|Cannot find|ENOENT|Error:|error:" gradle-build.log | tail -n 80 || true
 
       - name: Upload Gradle log on failure
         if: failure() && hashFiles('gradle-build.log') != ''
