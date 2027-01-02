@@ -33,8 +33,14 @@ jobs:
       - name: Install dependencies
         run: npm ci || npm install
 
+      - name: Verify Node & Expo autolinking
+        run: |
+          which node
+          node -v
+          node --input-type=module -e "import('expo-modules-autolinking/package.json').then(m => console.log('autolinking:', m.default.version))" || true
+
       - name: Expo prebuild
-        run: npx expo prebuild --platform android --no-install
+        run: npx expo prebuild --platform android --no-install --clean
 
       - name: Disable R8 minification
         run: |
@@ -49,6 +55,8 @@ jobs:
 
       - name: Build Release APK
         working-directory: android
+        env:
+          PATH: /usr/local/bin:/usr/bin:/bin:${PATH}
         run: |
           chmod +x gradlew
           set -o pipefail
@@ -58,7 +66,7 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          grep -nE "FAILURE:|Execution failed|What went wrong|Caused by:|error:|e: " gradle-build.log | tail -n 60 || true
+          grep -nE "FAILURE:|Execution failed|What went wrong|Caused by:|error:|ERR_|Cannot find module|SyntaxError" gradle-build.log | tail -n 60 || true
 
       - name: Upload Gradle log on failure
         if: failure() && hashFiles('gradle-build.log') != ''
